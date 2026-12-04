@@ -9,19 +9,20 @@ private:
 	string clientUsername;
 	int tourId;
 	string status;
+	string visaStatus;
 	static int counter;
 public:
-	Booking(const string& client, int tourId);
+	Booking(const string& client, int tourId, const string& vStatus = "Не требуется");
+	Booking(int id, const string& client, int tourId, const string& status, const string& vStatus = "Не требуется");
 
-	Booking(int id, const string& client, int tourId, const string& status);
-
-	static int  getCounter();
+	static int getCounter();
 	static void setCounter(int c);
 
 	int getId() const;
 	string getClient() const;
 	int getTourId() const;
 	string getStatus() const;
+	string getVisaStatus() const;
 
 	void cancel();
 

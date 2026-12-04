@@ -17,7 +17,8 @@ private:
 public:
 	Database();
 
-	void addTours(const string& title, const string& country, double price, int days, int stars = 3);
+	void addTours(const string& title, const string& country, double price, int days, int stars = 3, bool requiresVisa = false);
+	void editTour(int id, const string& title, const string& country, double price, int days, int stars, bool requiresVisa);
 	void sortToursByPrice(bool ascending = true);
 	void sortToursByDuration(bool ascending = true); 
 	void removeTour(int id);
@@ -28,11 +29,14 @@ public:
 	void addUser(unique_ptr<User> user);
 	User* findUser(const string& username);
 
-	void bookTour(const string& username, int tourId);
+	void bookTour(const string& username, int tourId, const string& visaStatus = "Не требуется");
 	void cancelBooking(int bookingId, const string& username);
 	vector<const Booking*> getBookingsFor(const string& username) const;
 	const vector<unique_ptr<Booking>>& getAllBookings() const;
 
 	void saveData(const string& filename) const;
 	void loadData(const string& filename);
+
+	void saveUsers(const string& filename) const;
+	void loadUsers(const string& filename);
 };

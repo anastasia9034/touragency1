@@ -13,9 +13,10 @@ private:
 	double price;
 	int durationDays;
 	int stars;
+	bool requiresVisa;
 	static int counter; //Статическое поле
 public:
-	Tour(const string& t, const string& c, double pr, int days);
+	Tour(const string& t, const string& c, double pr, int days, bool visa = false);
 
 	static void setCounter(int c);
 
@@ -25,9 +26,13 @@ public:
 	double getPrice() const;
 	int getDuration() const;
 	int getStars() const;
+	bool getRequiresVisa() const;
 
+	void setRequiresVisa(bool visa);
 	void setPrice(double p);
 	void setStars(int s);
+	void setTitle(const string& t);
+	void setCountry(const string& c);
 
 	static int getCounter();
 

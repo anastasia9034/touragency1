@@ -2,11 +2,14 @@
 #include "Utils.h"
 #include <iostream>
 #include <limits>
+#include <cstdlib>
 using namespace std;
+using namespace TravelAgency;
 
 Menu::Menu() : currentUser(nullptr) {
 	try {
 		db.loadData("tours_data.txt");
+		db.loadUsers("users_data.txt");
 	}
 	catch (const exception& e) {
 		cerr << e.what() << '\n';
@@ -35,7 +38,7 @@ void Menu::run() {
 				pwd = readPassword("Пароль: ");
 				cout << "Телефон: "; cin >> phone;
 
-				db.addUser(make_unique<Client>(uname, pwd, phone));
+				db.addUser(UserFactory::createClient(uname, pwd, phone));
 				cout << "Регистрация завершена успешно!\n";
 			}
 			else if (choice == 3) {
@@ -51,6 +54,7 @@ void Menu::run() {
 	} while (choice != 0);
 	try {
 		db.saveData("tours_data.txt");
+		db.saveUsers("users_data.txt");
 	}
 	catch (...) {}
 }
@@ -79,7 +83,7 @@ void Menu::loginMenu() {
 void Menu::adminMenu() {
 	int ch;
 	do {
-		cout << "--- Меню администратора ---\n1. Добавить тур\n2. Удалить тур\n3. Отчет по турам\n0. Выход из аккаунта\nВыбор: ";
+		cout << "--- Меню администратора ---\n1. Добавить тур\n2. Удалить тур\n3. Отчет по турам\n4. Редактировать тур\n0. Выход из аккаунта\nВыбор: ";
 		cin >> ch;
 		switch (ch) {
 		case 1: {
@@ -87,13 +91,21 @@ void Menu::adminMenu() {
 			double price;
 			int days;
 			int stars;
+			int visaChoice;
 			cin.ignore(numeric_limits<streamsize>::max(), '\n');
 			cout << "Название: "; getline(cin, title);
 			cout << "Страна: "; getline(cin, country);
 			cout << "Цена: "; cin >> price;
 			cout << "Дней: "; cin >> days;
 			cout << "Звезды отеля (1-5): "; cin >> stars;
-			db.addTours(title, country, price, days, stars);
+			cout << "Нужна ли виза (1 - да, 0 - нет): ";
+			if (!(cin >> visaChoice) || (visaChoice != 0 && visaChoice != 1)) {
+				cin.clear();
+				cin.ignore(10000, '\n');
+				throw ValidationException("Введите 1 (нужна) или 0 (не нужна).");
+			}
+			bool requiresVisa = (visaChoice == 1);
+			db.addTours(title, country, price, days, stars, requiresVisa);
 			break;
 		}
 		case 2: {
@@ -104,6 +116,22 @@ void Menu::adminMenu() {
 		}
 		case 3: {
 			cout << "Отчет: Всего туров в базе: " << db.getTours().size() << "\n";
+			break;
+		}
+		case 4: {
+			int id, days, stars, visaChoice;
+			string title, country;
+			double price;
+			cout << "ID тура для редактирования: "; cin >> id;
+			cin.ignore(numeric_limits<streamsize>::max(), '\n');
+			cout << "Новое название: "; getline(cin, title);
+			cout << "Новая страна: "; getline(cin, country);
+			cout << "Новая цена: "; cin >> price;
+			cout << "Новое кол-во дней: "; cin >> days;
+			cout << "Новые звезды отеля (1-5): "; cin >> stars;
+			cout << "Нужна ли виза (1 - да, 0 - нет): "; cin >> visaChoice;
+			db.editTour(id, title, country, price, days, stars, visaChoice == 1);
+			cout << "Тур успешно обновлен!\n";
 			break;
 		}
 		}
@@ -125,13 +153,21 @@ void Menu::managerMenu() {
 			double price;
 			int days;
 			int stars;
+			int visaChoice;
 			cin.ignore(numeric_limits<streamsize>::max(), '\n');
 			cout << "Название: "; getline(cin, title);
 			cout << "Страна: "; getline(cin, country);
 			cout << "Цена: "; cin >> price;
 			cout << "Дней: "; cin >> days;
 			cout << "Звезды отеля (1-5): "; cin >> stars;
-			db.addTours(title, country, price, days, stars);
+			cout << "Нужна ли виза (1 - да, 0 - нет): ";
+			if (!(cin >> visaChoice) || (visaChoice != 0 && visaChoice != 1)) {
+				cin.clear();
+				cin.ignore(10000, '\n');
+				throw ValidationException("Введите 1 (нужна) или 0 (не нужна).");
+			}
+			bool requiresVisa = (visaChoice == 1);
+			db.addTours(title, country, price, days, stars, requiresVisa);
 			break;
 		}
 		}
@@ -158,7 +194,7 @@ void Menu::clientMenu() {
 				for (const auto& t : db.getTours()) cout << *t << "\n";
 				break;
 			}
-			case 2: {  
+			case 2: {
 				string c;
 				cout << "Введите страну (часть названия): ";
 				cin >> c;
@@ -171,7 +207,7 @@ void Menu::clientMenu() {
 				}
 				break;
 			}
-			case 3: {   
+			case 3: {
 				int stars, days;
 				double maxPrice;
 				cout << "Мин. звёзды (1-5): "; cin >> stars;
@@ -187,7 +223,7 @@ void Menu::clientMenu() {
 				}
 				break;
 			}
-			case 4: {  
+			case 4: {
 				int key, dir;
 				cout << "Сортировать по: 1 - цене, 2 - длительности: ";
 				cin >> key;
@@ -200,7 +236,7 @@ void Menu::clientMenu() {
 				for (const auto& t : db.getTours()) cout << *t << "\n";
 				break;
 			}
-			case 5: { 
+			case 5: {
 				cout << "Доступные туры:\n";
 				for (const auto& t : db.getTours()) cout << *t << "\n";
 				int id;
@@ -210,7 +246,57 @@ void Menu::clientMenu() {
 					cin.ignore(10000, '\n');
 					throw ValidationException("ID должен быть числом.");
 				}
-				db.bookTour(currentUser->getUsername(), id);
+				const Tour* selectedTour = nullptr;
+				for (const auto& t : db.getTours()) {
+					if (t->getId() == id) {
+						selectedTour = t.get();
+						break;
+					}
+				}
+				if (!selectedTour) {
+					throw ValidationException("Тур с таким ID не найден.");
+				}
+
+				string visaStatus = "Не требуется";
+				if (selectedTour->getRequiresVisa()) {
+					int visaOption;
+					cout << "Для этого тура нужна виза. Выберите вариант:\n";
+					cout << "1. У меня уже есть виза\n";
+					cout << "2. Хочу оформить визу\n";
+					cout << "Ваш выбор: ";
+					if (!(cin >> visaOption)) {
+						cin.clear();
+						cin.ignore(10000, '\n');
+						throw ValidationException("Некорректный выбор по визе.");
+					}
+
+					if (visaOption == 1) {
+						visaStatus = "Уже есть";
+					}
+					else if (visaOption == 2) {
+						bool approved = false;
+						for (int attempt = 1; attempt <= 3; ++attempt) {
+							cout << "Попытка оформления визы " << attempt << " из 3... ";
+							if (rand() % 2 == 0) {
+								cout << "ОДОБРЕНО!\n";
+								approved = true;
+								visaStatus = "Оформлена";
+								break;
+							}
+							else {
+								cout << "ОТКАЗ.\n";
+							}
+						}
+						if (!approved) {
+							cout << "Невозможно больше подать на визу (исчерпаны все 3 попытки). Бронирование не выполнено.\n";
+							break;
+						}
+					}
+					else {
+						throw ValidationException("Выберите 1 или 2.");
+					}
+				}
+				db.bookTour(currentUser->getUsername(), id, visaStatus);
 				cout << "Тур успешно забронирован!\n";
 				break;
 			}

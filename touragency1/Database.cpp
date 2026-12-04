@@ -1,25 +1,49 @@
 #include "Database.h"
+#include "Repository.h"
 #include <algorithm>   
 #include <cctype>      
 #include <vector>      
 #include <iostream>    
 #include <string>
 using namespace std;
+using namespace TravelAgency;
 
 Database::Database() {
-	users.push_back(make_unique<Admin>("admin", "admin123", 1500.0));
-	users.push_back(make_unique<Manager>("manager", "manager123", 1200.0));
+    users.push_back(UserFactory::createEmployee("Admin", "admin", "admin123", 1500.0));
+    users.push_back(UserFactory::createEmployee("Manager", "manager", "manager123", 1200.0));
 }
 
-void Database::addTours(const string& title, const string& country, double price, int days, int stars) {
-	if (price < 0 || days <= 0) {
-		throw ValidationException("Неверная цена или длительность тура.");
-	}
+void Database::addTours(const string& title, const string& country, double price, int days, int stars, bool requiresVisa) {
+    if (price < 0 || days <= 0) {
+        throw ValidationException("Неверная цена или длительность тура.");
+    }
     if (stars < 1 || stars > 5) {
         throw ValidationException("Количество звезд должно быть от 1 до 5.");
     }
-	tours.push_back(make_unique<Tour>(title, country, price, days));
-    tours.back()->setStars(stars);
+
+    auto tour = make_unique<Tour>(title, country, price, days, requiresVisa);
+    tour->setStars(stars);
+    tours.push_back(move(tour));
+}
+
+void Database::editTour(int id, const string& title, const string& country, double price, int days, int stars, bool requiresVisa) {
+    if (price < 0 || days <= 0) {
+        throw ValidationException("Неверная цена или длительность тура.");
+    }
+    if (stars < 1 || stars > 5) {
+        throw ValidationException("Количество звезд должно быть от 1 до 5.");
+    }
+    for (auto& t : tours) {
+        if (t->getId() == id) {
+            t->setTitle(title);
+            t->setCountry(country);
+            t->setPrice(price);
+            t->setStars(stars);
+            t->setRequiresVisa(requiresVisa);
+            return;
+        }
+    }
+    throw ValidationException("Тур с указанным ID не найден.");
 }
 
 void Database::removeTour(int id) {
@@ -47,19 +71,23 @@ User* Database::findUser(const string& username) {
 	return nullptr;
 }
 
-void Database::bookTour(const string& username, int tourId) {
-	auto it = find_if(tours.begin(), tours.end(), [tourId](const unique_ptr<Tour>& t) {return t->getId() == tourId; });
-	if (it == tours.end()) {
-		throw ValidationException("Тур с таким ID гне найден.");
-	}
-	for (const auto& b : bookings) {
-		if (b->getClient() == username &&
-			b->getTourId() == tourId &&
-			b->getStatus() == "Активно") {
-			throw ValidationException("Вы уже забронировали этот тур.");
-		}
-	}
-	bookings.push_back(make_unique<Booking>(username, tourId));
+void Database::bookTour(const string& username, int tourId, const string& visaStatus) {
+    auto it = find_if(tours.begin(), tours.end(), [tourId](const unique_ptr<Tour>& t) {
+        return t->getId() == tourId;
+        });
+    if (it == tours.end()) {
+        throw ValidationException("Тур с таким ID не найден.");
+    }
+
+    for (const auto& b : bookings) {
+        if (b->getClient() == username &&
+            b->getTourId() == tourId &&
+            b->getStatus() == "Активно") {
+            throw ValidationException("Вы уже забронировали этот тур.");
+        }
+    }
+
+    bookings.push_back(make_unique<Booking>(username, tourId, visaStatus));
 }
 
 void Database::cancelBooking(int bookingId, const string& username) {
@@ -100,7 +128,8 @@ void Database::saveData(const string& filename) const {
 			<< t->getCountry() << '|'
 			<< t->getPrice() << '|'
 			<< t->getDuration() << '|' 
-            << t->getStars() <<'\n';
+            << t->getStars() << "|"
+            << (t->getRequiresVisa() ? 1 : 0) <<'\n';
 	}
 
 	// Брони 
@@ -109,7 +138,8 @@ void Database::saveData(const string& filename) const {
 		file << b->getId() << '|'
 			<< b->getClient() << '|'
 			<< b->getTourId() << '|'
-			<< b->getStatus() << '\n';
+			<< b->getStatus() << "|" 
+            << b->getVisaStatus() << '\n';
 	}
 
 	if (!file) {
@@ -127,8 +157,13 @@ void Database::loadData(const string& filename) {
         vector<string> parts;
         string cur;
         for (char ch : line) {
-            if (ch == sep) { parts.push_back(cur); cur.clear(); }
-            else            cur += ch;
+            if (ch == sep) {
+                parts.push_back(cur);
+                cur.clear();
+            }
+            else {
+                cur += ch;
+            }
         }
         parts.push_back(cur);
         return parts;
@@ -139,18 +174,27 @@ void Database::loadData(const string& filename) {
         s.erase(s.begin(), find_if(s.begin(), s.end(), notSpace));
         s.erase(find_if(s.rbegin(), s.rend(), notSpace).base(), s.end());
         return s;
-        };
+    };
 
     auto toDouble = [&trim](const string& s, const string& ctx) {
-        try { return stod(trim(s)); }
-        catch (...) { throw FileException("Некорректное число ('" + s + "') в " + ctx); }
-        };
-    auto toInt = [&trim](const string& s, const string& ctx) {
-        try { return stoi(trim(s)); }
-        catch (...) { throw FileException("Некорректное целое ('" + s + "') в " + ctx); }
-        };
+        try {
+            return stod(trim(s));
+        }
+        catch (...) {
+            throw FileException("Некорректное число ('" + s + "') в " + ctx);
+        }
+    };
 
-    // очистка 
+    auto toInt = [&trim](const string& s, const string& ctx) {
+        try {
+            return stoi(trim(s));
+        }
+        catch (...) {
+            throw FileException("Некорректное целое ('" + s + "') в " + ctx);
+        }
+    };
+
+
     tours.clear();
     bookings.clear();
     Tour::setCounter(0);
@@ -159,8 +203,8 @@ void Database::loadData(const string& filename) {
     string line;
     int maxTourId = 0;
     int maxBookingId = 0;
-   
-    if (!getline(file, line)) return;           
+
+    if (!getline(file, line)) return;
     line = trim(line);
     if (line.empty()) return;
 
@@ -175,17 +219,28 @@ void Database::loadData(const string& filename) {
 
         string title, country;
         double price = 0.0;
-        int    days = 0;
+        int days = 0;
         int stars = 3;
-        int    id = 0;
+        bool requiresVisa = false;
+        int id = 0;
 
-        if (p.size() == 6) {
+        if (p.size() == 7) {
             id = toInt(p[0], "ID тура (строка " + to_string(i + 1) + ")");
             title = trim(p[1]);
             country = trim(p[2]);
             price = toDouble(p[3], "цене тура");
             days = toInt(p[4], "длительности тура");
             stars = toInt(p[5], "звездам отеля");
+            requiresVisa = (toInt(p[6], "признаку визы") != 0);
+        }
+        else if (p.size() == 6) {
+            id = toInt(p[0], "ID тура (строка " + to_string(i + 1) + ")");
+            title = trim(p[1]);
+            country = trim(p[2]);
+            price = toDouble(p[3], "цене тура");
+            days = toInt(p[4], "длительности тура");
+            stars = toInt(p[5], "звездам отеля");
+            requiresVisa = false;
         }
         else if (p.size() == 5) {
             id = toInt(p[0], "ID тура (строка " + to_string(i + 1) + ")");
@@ -194,6 +249,7 @@ void Database::loadData(const string& filename) {
             price = toDouble(p[3], "цене тура");
             days = toInt(p[4], "длительности тура");
             stars = 3;
+            requiresVisa = false;
         }
         else {
             throw FileException("Повреждённая запись тура (строка " +
@@ -203,8 +259,13 @@ void Database::loadData(const string& filename) {
         if (price < 0 || days <= 0) {
             throw ValidationException("Некорректные данные тура в файле: " + title);
         }
+        if (stars < 1 || stars > 5) {
+            throw ValidationException("Некорректное количество звезд в файле для тура: " + title);
+        }
 
-        auto t = make_unique<Tour>(title, country, price, days);
+        auto t = make_unique<Tour>(title, country, price, days, requiresVisa);
+        t->setStars(stars);
+
         if (id > 0) {
             maxTourId = max(maxTourId, id);
         }
@@ -215,7 +276,7 @@ void Database::loadData(const string& filename) {
     }
     Tour::setCounter(maxTourId);
 
-    if (!getline(file, line)) return;           
+    if (!getline(file, line)) return;
     line = trim(line);
     if (line.empty()) return;
 
@@ -228,20 +289,30 @@ void Database::loadData(const string& filename) {
         }
         auto p = split(line, '|');
 
-        string client, status;
-        int    tourId = 0;
-        int    id = 0;
+        string client, status, visaStatus;
+        int tourId = 0;
+        int id = 0;
 
-        if (p.size() == 4) {
+        if (p.size() == 5) {
             id = toInt(p[0], "ID брони (строка " + to_string(i + 1) + ")");
             client = trim(p[1]);
             tourId = toInt(p[2], "ID тура в брони");
             status = trim(p[3]);
+            visaStatus = trim(p[4]);
+            if (visaStatus.empty()) visaStatus = "Не требуется";
+        }
+        else if (p.size() == 4) {
+            id = toInt(p[0], "ID брони (строка " + to_string(i + 1) + ")");
+            client = trim(p[1]);
+            tourId = toInt(p[2], "ID тура в брони");
+            status = trim(p[3]);
+            visaStatus = "Не требуется";
         }
         else if (p.size() == 3) {
             client = trim(p[0]);
             tourId = toInt(p[1], "ID тура в брони");
             status = trim(p[2]);
+            visaStatus = "Не требуется";
             id = 0;
         }
         else {
@@ -266,11 +337,11 @@ void Database::loadData(const string& filename) {
 
         unique_ptr<Booking> b;
         if (id > 0) {
-            b = make_unique<Booking>(id, client, tourId, status);
+            b = make_unique<Booking>(id, client, tourId, status, visaStatus);
             maxBookingId = max(maxBookingId, id);
         }
         else {
-            b = make_unique<Booking>(client, tourId);
+            b = make_unique<Booking>(client, tourId, visaStatus);
             if (status == "Отменено") b->cancel();
             maxBookingId = max(maxBookingId, b->getId());
         }
@@ -278,6 +349,7 @@ void Database::loadData(const string& filename) {
     }
     Booking::setCounter(maxBookingId);
 }
+
 void Database::sortToursByPrice(bool ascending) {
     sort(tours.begin(), tours.end(),
         [ascending](const unique_ptr<Tour>& a, const unique_ptr<Tour>& b) {
@@ -321,4 +393,49 @@ vector<const Tour*> Database::filterTours(int minStars, double maxPrice, int min
         }
     }
     return result;
+}
+
+void Database::saveUsers(const string& filename) const {
+    ofstream file(filename, ios::trunc);
+    if (!file.is_open()) {
+        throw FileException("Не удалось открыть файл пользователей: " + filename);
+    }
+    file << users.size() << '\n';
+    for (const auto& u : users) {
+        file << u->serialize() << '\n';
+    }
+}
+
+void Database::loadUsers(const string& filename) {
+    ifstream file(filename);
+    if (!file.is_open()) return;
+
+    string line;
+    if (!getline(file, line) || line.empty()) return;
+    int count = stoi(line);
+    users.clear();
+
+    for (int i = 0; i < count; ++i) {
+        if (!getline(file, line)) break;
+        vector<string> p;
+        string cur;
+        for (char ch : line) {
+            if (ch == '|') { p.push_back(cur); cur.clear(); }
+            else cur += ch;
+        }
+        p.push_back(cur);
+        if (p.size() != 4) continue;
+
+        unique_ptr<User> u;
+        if (p[0] == "Admin" || p[0] == "Manager") {
+            u = UserFactory::createEmployee(p[0], p[1], "", stod(p[3]));
+        }
+        else if (p[0] == "Client") {
+            u = UserFactory::createClient(p[1], "", p[3]);
+        }
+        if (u) {
+            u->setPasswordHash(p[2]);
+            users.push_back(move(u));
+        }
+    }
 }
